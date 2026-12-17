@@ -12,7 +12,7 @@ Research artifacts and reproducibility materials for the manuscript:
 **Manuscript ID:** TIOT-2026-0145.R1  
 **Publication status:** Accepted for publication on 16 December 2026. Publication metadata and DOI are pending.
 
-> **Repository status:** Artifact package under preparation. The planned contents below describe the intended release and do not imply that every dataset, script, or benchmark result is currently available in this repository.
+> **Repository status:** Supporting artifacts for the accepted R1 manuscript are available in this repository. The public materials support inspection of the reported results and feature-level evaluation; full testbed reproduction requires additional private inputs and compatible equipment. The publication DOI is pending.
 
 ## 1. Research overview
 
@@ -96,41 +96,51 @@ The independent n8n benchmark used 30 anomaly messages. InfluxDB and PDF branche
 
 The values correspond to Table 14 of the accepted manuscript. Observed completion under these benchmark conditions is not a guarantee of long-term availability or end-user notification delivery. Grafana is used for monitoring but was not a timed response branch.
 
-## 5. Planned artifact contents
+## 5. Available artifacts
 
-The following structure describes the intended artifact release. Only files actually present in the repository should be considered available.
-
-| Directory | Intended contents |
+| Location | Available contents |
 | --- | --- |
-| `data/` | Anonymized event-level feature dataset and frozen evaluation split |
-| `features/` | Feature extraction scripts and complete 42-feature list with group assignments |
-| `models/` | Model configuration and training/evaluation materials |
-| `evaluation/` | Evaluation scripts, baseline comparison, repeated-seed and robustness results |
-| `benchmarks/` | Edge-processing and n8n workflow benchmark scripts and recorded results, where preserved |
-| `workflows/` | Redacted n8n response and benchmark workflow templates; sample anomaly payloads |
-| `evidence/` | Representative n8n execution, LINE alerts, PDF reports, email delivery, InfluxDB logging, and Grafana screenshots |
-| `docs/` | Reproduction instructions, dependencies, configuration notes, and artifact inventory |
+| [data/](data/) | Pseudonymized 4,520-record event-level feature dataset, frozen evaluation split, split summary and data dictionary |
+| [features/](features/) | Feature extraction and MQTT logging scripts; [42-feature group definitions](features/feature_groups.csv) |
+| [models/](models/) | Primary purged chronological model training script |
+| [evaluation/](evaluation/) | Baseline, repeated-seed, ablation, incident-level, generalization and counterfactual robustness evaluation scripts |
+| [benchmarks/](benchmarks/) | Raspberry Pi edge and n8n workflow benchmark scripts |
+| [workflows/](workflows/) | Redacted n8n response and benchmark workflow templates |
+| [evidence/](evidence/) | Representative n8n execution, LINE alert, PDF report, email delivery, InfluxDB query and Grafana screenshot |
+| [results/](results/) | Compact archive of 23 experimental outputs and two documentation files |
+| [docs/](docs/) | Reproducibility instructions, example configuration and script inventory |
+| [requirements.txt](requirements.txt) | Python dependencies for feature-level evaluation |
 
-No dataset, script, or experimental result is represented as downloadable until it has actually been added, checked, and documented.
+**Downloads and guides:** [Essential results ZIP](results/TIOT_R1_Essential_Results.zip) · [Reproducibility instructions](docs/reproducibility_scripts.md) · [Data dictionary](data/data_dictionary.md).
+
+The ZIP retains the original results subdirectory structure internally. Download and extract the archive before inspecting individual CSV/JSON files, its internal README and SHA-256 inventory. The public package is a selected subset, not a complete archive of every experimental intermediate file.
 
 ## 6. Reproducibility guidance
 
-Reproduction of the system architecture may require a Zigbee smart-home testbed, a Zigbee coordinator, Zigbee2MQTT, an MQTT broker, a Raspberry Pi 4B, a compatible machine learning environment, n8n, InfluxDB, Grafana, and the configured alerting/reporting services. Exact software versions, configurations, dependencies, and execution steps will be documented alongside the relevant artifacts when verified.
+See [the reproducibility guide](docs/reproducibility_scripts.md) for exact release paths, dependencies, commands, original environment details and the distinction between feature-level scripts and reference implementations requiring private inputs. The 19 scripts were release-adapted from preserved research code and passed syntax/static checks during preparation; quantitative results have not been newly reproduced as part of preparing this public release.
 
-The intended reproduction procedure is to:
+For feature-level evaluation:
 
-1. Use the anonymized dataset and documented feature definitions.
-2. Apply the preserved chronological split and 10-s embargo, maintaining the evaluation separation.
-3. Reproduce the supervised models with the documented preprocessing, hyperparameters, and seeds.
-4. Compare detection, baseline, ablation, and robustness results against the accepted manuscript.
-5. Re-run the edge benchmark and downstream workflow benchmark separately under the documented conditions.
-6. Inspect representative incident-response outputs without treating illustrative screenshots as quantitative benchmark results.
+1. Use the public pseudonymized dataset and documented feature definitions.
+2. Preserve the frozen chronological split (3,159 train, 123 embargo, 1,238 test) and 10-second embargo.
+3. Configure the documented Python environment and run the relevant training/evaluation scripts.
+4. Compare new outputs with the accepted R1 manuscript and the archived results ZIP. Keep newly generated results separate from frozen outputs.
 
-Only preserved procedures and experimental evidence will be released. Unrecoverable attack-generation commands or undocumented scenario-transition details will not be reconstructed.
+For raw-event reconstruction, counterfactual robustness experiments requiring original input logs, and the live edge/workflow benchmarks, consult the guide for the required private inputs, authorized testbed and configuration. The public feature CSVs do not substitute for raw-event logs in these experiments. Raw logs, original identity mappings, live credentials and the original serialized models are not publicly included.
+
+Reproduction of the full system architecture may require a Zigbee testbed, coordinator, Zigbee2MQTT, MQTT broker, Raspberry Pi 4B, compatible machine learning environment, n8n, InfluxDB, Grafana and configured notification/reporting services. Edge processing and downstream workflow latency must be measured separately. Unrecoverable attack-generation commands or undocumented scenario-transition details have not been reconstructed.
 
 ## 7. Representative workflow evidence
 
-The planned evidence files will demonstrate the practical behavior of the response system, including alerting, reporting, logging, and dashboard visualization. Illustrative workflow outputs from earlier demonstrations may show the GBT model and a model-inference time of 0.0255 ms. They must not be interpreted as the revised RF edge-processing benchmark (64.66 ms/event), as these measurements describe different model configurations and processing scopes.
+| Evidence | File |
+| --- | --- |
+| E1 — n8n execution | [Execution screenshot](evidence/E1_n8n_execution.png) |
+| E2 — LINE alert | [Alert screenshot](evidence/E2_line_alert.png) |
+| E3 — PDF incident report and email delivery | [Incident report](evidence/E3_incident_report.pdf), [Email screenshot](evidence/E3_email_delivery.png) |
+| E4 — InfluxDB | [Query screenshot](evidence/E4_influxdb_query.png) |
+| E5 — Grafana | [Dashboard screenshot](evidence/E5_grafana_dashboard.png) |
+
+These illustrative outputs demonstrate the practical behavior of the workflow. Earlier demonstrations show the GBT model and an inference time of 0.0255 ms. They must not be interpreted as the revised RF edge-processing benchmark (64.66 ms/event), since these measurements describe different configurations and timing scopes.
 
 ## 8. Scope and limitations
 
@@ -138,9 +148,9 @@ The findings are limited to the available smart-home data, the defined abnormal 
 
 ## 9. Privacy and security
 
-Before release, authentication tokens, credentials, private IP addresses, webhook URLs, MQTT connection details, LINE recipient identifiers, device-specific identifiers, and other sensitive deployment or personal information will be removed or anonymized. Redacted workflow templates will require users to configure their own local services and credentials before use.
+The released datasets use stable device pseudonyms; the public workflow templates and illustrative evidence have been prepared with sensitive deployment information removed or replaced. Pseudonymization does not guarantee complete anonymity. Raw logs, original identity mappings, live credentials, private configuration and original serialized models are not provided.
 
-Do not treat example identifiers, placeholder endpoints, or sample credentials as operational configuration values. The release will not include live secrets or unrecoverable attack-generation procedures.
+Configure your own authorized testbed, local services and credentials. Example identifiers, placeholder endpoints and example credentials are not operational values. Do not commit live secrets or private configuration. Use MQTT/notification scripts only on services you own or are authorized to test.
 
 ## 10. Citation and reuse
 
