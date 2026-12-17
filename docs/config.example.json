@@ -1,0 +1,7 @@
+{
+  "mqtt_host": "broker.example.invalid",
+  "mqtt_port": 1883,
+  "mqtt_user": "REPLACE_WITH_LOCAL_USERNAME",
+  "mqtt_password": "REPLACE_WITH_LOCAL_PASSWORD",
+  "topic": "REPLACE_WITH_VERIFIED_ACQUISITION_TOPIC"
+}
