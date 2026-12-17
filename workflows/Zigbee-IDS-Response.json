@@ -1,0 +1,425 @@
+{
+  "name": "Zigbee IDS Response (Redacted Template)",
+  "nodes": [
+    {
+      "parameters": {
+        "text": "={{ $json.message }}"
+      },
+      "type": "n8n-nodes-linewebhook.LineMessageNode",
+      "typeVersion": 1,
+      "position": [
+        -544,
+        -192
+      ],
+      "id": "26655692-1e73-43ca-85da-dc3af350703b",
+      "name": "LineMessageNode"
+    },
+    {
+      "parameters": {
+        "message": "={{ $json.message }}",
+        "replyToken": "=",
+        "targetRecipient": "={{ $('Set (LINE Target)').item.json.toId }}"
+      },
+      "type": "n8n-nodes-linewebhook.LineMessaging",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        -192
+      ],
+      "id": "f25d7fe7-0c90-4cac-bbdb-facdbdddec95",
+      "name": "LineMessaging-SendMessage"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "toId",
+              "value": "REPLACE_WITH_LINE_RECIPIENT_ID"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.line_message }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set (LINE Target)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        -768,
+        -192
+      ],
+      "id": "4b149e99-1aa0-4851-bbb2-f7c34b8df349",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb.example.invalid:8086/api/v2/write?org=REPLACE_WITH_INFLUXDB_ORG&bucket=zigbee_ids&precision=s",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Token REPLACE_WITH_INFLUXDB_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "text/plain; charset=utf-8"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.influx_line }}",
+        "options": {}
+      },
+      "id": "a037d4ca-5cff-47fb-9fc2-5659d9e93ee7",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1136,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json;\n\n// ===============================\n// Helper functions\n// ===============================\nfunction escapeTag(value) {\n  return String(value ?? \"unknown\")\n    .replace(/\\\\/g, \"\\\\\\\\\")\n    .replace(/,/g, \"\\\\,\")\n    .replace(/ /g, \"\\\\ \")\n    .replace(/=/g, \"\\\\=\");\n}\n\nfunction toNumber(value, fallback = 0) {\n  const n = Number(value);\n  return Number.isFinite(n) ? n : fallback;\n}\n\n// ===============================\n// Measurement\n// ===============================\nconst measurement = \"zigbee_ids_anomaly\";\n\n// ===============================\n// Tags\n// Tags ใช้สำหรับ filter/group ใน InfluxDB และ Grafana\n// ===============================\nconst device = escapeTag(data.device_identifier || \"unknown_device\");\nconst anomalyType = escapeTag(data.anomaly_type || \"normal\");\nconst severity = escapeTag(data.severity || \"low\");\nconst prediction = escapeTag(data.prediction_result || \"normal\");\nconst model = escapeTag(data.model_name || \"unknown_model\");\nconst source = escapeTag(data.source || \"raspberry_pi_edge_ids\");\n\n// ===============================\n// Fields\n// Fields ใช้เก็บค่าตัวเลขสำหรับวิเคราะห์/ทำ dashboard\n// ===============================\nconst confidenceScore = toNumber(data.confidence_score, 0);\nconst inferenceTimeMs = toNumber(data.inference_time_ms, 0);\nconst eventFrequency10s = toNumber(data.event_frequency_10s, 0);\nconst eventCount10s = toNumber(data.event_count_10s, 0);\nconst linkquality = toNumber(data.linkquality, 0);\nconst isUnknownDevice = toNumber(data.is_unknown_device, 0);\nconst isCommandRequest = toNumber(data.is_command_request, 0);\n\nconst isAnomaly = data.is_anomaly === true ? 1 : 0;\nconst shouldSendAlert = data.should_send_alert === true ? 1 : 0;\n\n// ===============================\n// Timestamp\n// ใช้ timestamp จาก Raspberry Pi ก่อน\n// ถ้า parse ไม่ได้ ให้ใช้เวลาปัจจุบันของ n8n\n// precision=s\n// ===============================\nlet timestamp;\n\nif (data.timestamp) {\n  const parsedTime = Date.parse(data.timestamp);\n  timestamp = Number.isFinite(parsedTime)\n    ? Math.floor(parsedTime / 1000)\n    : Math.floor(Date.now() / 1000);\n} else {\n  timestamp = Math.floor(Date.now() / 1000);\n}\n\n// ===============================\n// InfluxDB Line Protocol\n// Format:\n// measurement,tags fields timestamp\n// ===============================\nconst line =\n  `${measurement},device_identifier=${device},anomaly_type=${anomalyType},severity=${severity},prediction_result=${prediction},model_name=${model},source=${source} ` +\n  `confidence_score=${confidenceScore},` +\n  `inference_time_ms=${inferenceTimeMs},` +\n  `event_frequency_10s=${eventFrequency10s},` +\n  `event_count_10s=${eventCount10s},` +\n  `linkquality=${linkquality},` +\n  `is_unknown_device=${isUnknownDevice},` +\n  `is_command_request=${isCommandRequest},` +\n  `is_anomaly=${isAnomaly},` +\n  `should_send_alert=${shouldSendAlert} ${timestamp}`;\n\n// ===============================\n// Output\n// ===============================\nreturn [\n  {\n    json: {\n      ...data,\n      influx_measurement: measurement,\n      influx_line: line\n    }\n  }\n];"
+      },
+      "id": "c4140b46-f764-47c6-af91-b1cd79052e31",
+      "name": "To InfluxDB Line Protocol",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1376,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "topics": "zigbeeids/v1/anomaly",
+        "options": {
+          "jsonParseBody": true
+        }
+      },
+      "type": "n8n-nodes-base.mqttTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1808,
+        -32
+      ],
+      "id": "ccf5ed39-b71e-4836-9e2f-146664d3875d",
+      "name": "MQTT Trigger-zigbeeids"
+    },
+    {
+      "parameters": {
+        "jsCode": "let input = $json.message ?? $json;\n\n// รองรับกรณี MQTT Trigger ส่ง message มาเป็น string JSON\nif (typeof input === \"string\") {\n  try {\n    input = JSON.parse(input);\n  } catch (e) {\n    input = {};\n  }\n}\n\n// รองรับกรณี message ซ้อนอยู่อีกชั้น\nif (input.message && typeof input.message === \"string\") {\n  try {\n    input = JSON.parse(input.message);\n  } catch (e) {\n    // keep current input\n  }\n}\n\nfunction toNumber(value, fallback = 0) {\n  const n = Number(value);\n  return Number.isFinite(n) ? n : fallback;\n}\n\nfunction toText(value, fallback = \"unknown\") {\n  if (value === undefined || value === null || value === \"\") {\n    return fallback;\n  }\n  return String(value);\n}\n\nconst now = new Date();\n\nconst thaiTime = now.toLocaleString(\"th-TH\", {\n  timeZone: \"Asia/Bangkok\",\n  year: \"numeric\",\n  month: \"2-digit\",\n  day: \"2-digit\",\n  hour: \"2-digit\",\n  minute: \"2-digit\",\n  second: \"2-digit\"\n});\n\nconst predictionResult = toText(input.prediction_result, \"normal\");\nconst anomalyType = toText(input.anomaly_type, predictionResult);\nconst severity = toText(input.severity, \"low\").toLowerCase();\n\nconst isAnomaly = predictionResult !== \"normal\";\n\nlet shouldSendAlert = false;\n\nif (isAnomaly && [\"medium\", \"high\", \"critical\"].includes(severity)) {\n  shouldSendAlert = true;\n}\n\nlet suggestedResponse = \"Monitor the device behavior and review recent Zigbee events.\";\n\nif (severity === \"critical\" || severity === \"high\") {\n  suggestedResponse = \"Check the device immediately, review recent commands, and verify whether the device is authorized.\";\n}\n\nconst lineMessage =\n`🚨 Zigbee IDS Alert\n\nTime: ${thaiTime}\nDevice: ${toText(input.device_identifier, \"unknown_device\")}\nEvent type: ${toText(input.event_type, \"zigbee_event\")}\nAnomaly type: ${anomalyType}\nSeverity: ${severity}\nPrediction: ${predictionResult}\nConfidence: ${toNumber(input.confidence_score, 0).toFixed(4)}\nModel: ${toText(input.model_name, \"unknown_model\")}\nInference time: ${toNumber(input.inference_time_ms, 0).toFixed(4)} ms\n\nSuggested response:\n${suggestedResponse}`;\n\nreturn [\n  {\n    json: {\n      timestamp: toText(input.timestamp, now.toISOString()),\n      timestamp_th: thaiTime,\n\n      device_identifier: toText(input.device_identifier, \"unknown_device\"),\n      event_type: toText(input.event_type, \"zigbee_event\"),\n      anomaly_type: anomalyType,\n      severity: severity,\n      prediction_result: predictionResult,\n      confidence_score: toNumber(input.confidence_score, 0),\n      model_name: toText(input.model_name, \"Gradient-boosted tree\"),\n      inference_time_ms: toNumber(input.inference_time_ms, 0),\n      source: toText(input.source, \"raspberry_pi_edge_ids\"),\n\n      event_frequency_10s: toNumber(input.event_frequency_10s, 0),\n      event_count_10s: toNumber(input.event_count_10s, 0),\n      linkquality: toNumber(input.linkquality, 0),\n      is_unknown_device: toNumber(input.is_unknown_device, 0),\n      is_command_request: toNumber(input.is_command_request, 0),\n\n      is_anomaly: isAnomaly,\n      should_send_alert: shouldSendAlert,\n      suggested_response: suggestedResponse,\n      line_message: lineMessage,\n\n      raw_input: input\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1600,
+        -32
+      ],
+      "id": "9405ef88-3822-4c58-88d6-89f5594140d9",
+      "name": "Format Zigbee IDS JSON"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "baf6e00d-f534-4213-aeec-e7a2bd96db7f",
+              "leftValue": "={{ $json.should_send_alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1104,
+        -176
+      ],
+      "id": "48e66c8a-2965-46eb-8abf-b82aaf1fe78c",
+      "name": "IF: should_send_alert"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\n\nconst json = item.json || {};\nconst binary = item.binary || {};\n\nconst reportName =\njson.report_name ||\njson.pdf_file_name ||\n'Zigbee_IDS_Incident_Report_' + new Date().toISOString().replace(/[:.]/g, '-');\n\nif (!binary.pdf) {\nthrow new Error('PDF binary field \"pdf\" not found. Please check the previous HTTP Gotenberg node output.');\n}\n\nbinary.pdf.fileName = reportName.endsWith('.pdf') ? reportName : reportName + '.pdf';\nbinary.pdf.mimeType = 'application/pdf';\n\nreturn [\n{\njson: {\n...json,\npdf_file_name: binary.pdf.fileName,\npdf_ready: true\n},\nbinary: binary\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        -432
+      ],
+      "id": "8dc1e976-696c-44f6-a298-40df17f4006a",
+      "name": "Code | Rename PDF"
+    },
+    {
+      "parameters": {
+        "fromEmail": "sender@example.invalid",
+        "toEmail": "recipient@example.invalid",
+        "subject": "={{ $json.email_subject }}",
+        "html": "={{ $json.email_html }}",
+        "options": {
+          "fileAttachments": "pdf"
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        496,
+        -432
+      ],
+      "id": "1e562747-4253-4e9d-a0e5-db2e258b74b1",
+      "name": "Email (Gmail/SMTP)",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// CODE | Build Email Metadata\n// Run Once for All Items\n// Prepare email subject, body, and PDF attachment metadata for Zigbee IDS Incident Report\n\nfunction toText(value, fallback) {\nif (fallback === undefined) fallback = '-';\nif (value === undefined || value === null || value === '') {\nreturn fallback;\n}\nreturn String(value);\n}\n\nfunction toNumber(value, fallback) {\nif (fallback === undefined) fallback = 0;\nconst n = Number(value);\nreturn Number.isFinite(n) ? n : fallback;\n}\n\nfunction upper(value) {\nreturn String(value === undefined || value === null ? '' : value).toUpperCase();\n}\n\nfunction htmlEscape(value) {\nconst amp = String.fromCharCode(38);\nreturn String(value === undefined || value === null ? '' : value)\n.replace(/&/g, amp + 'amp;')\n.replace(/</g, amp + 'lt;')\n.replace(/>/g, amp + 'gt;')\n.replace(/\"/g, amp + 'quot;')\n.replace(/'/g, amp + '#39;');\n}\n\nconst inputItem = $input.first();\nconst json = inputItem.json || {};\nconst binary = inputItem.binary || {};\n\nif (!binary.pdf) {\nthrow new Error('PDF binary field \"pdf\" not found. Please connect this node after Code | Rename PDF.');\n}\n\nconst deviceIdentifier = toText(json.device_identifier, 'unknown_device');\nconst anomalyType = toText(json.anomaly_type, 'unknown');\nconst severity = upper(toText(json.severity, 'unknown'));\nconst predictionResult = toText(json.prediction_result, anomalyType);\nconst confidenceScore = toNumber(json.confidence_score, 0);\nconst modelName = toText(json.model_name, 'Gradient-boosted tree');\nconst inferenceTimeMs = toNumber(json.inference_time_ms, 0);\nconst incidentId = toText(json.incident_id, 'ZIGBEE-IDS-UNKNOWN');\nconst incidentTimestamp = toText(json.incident_timestamp, '-');\nconst reportGeneratedAt = toText(json.report_generated_at, '-');\nconst suggestedResponse = toText(json.suggested_response, 'Please review the incident report and verify the Zigbee device behavior.');\n\nconst pdfFileName =\njson.pdf_file_name ||\nbinary.pdf.fileName ||\ntoText(json.report_name, 'Zigbee_IDS_Incident_Report') + '.pdf';\n\nbinary.pdf.fileName = pdfFileName;\nbinary.pdf.mimeType = 'application/pdf';\n\nconst emailSubject =\n'[Zigbee IDS Alert] ' +\nseverity +\n' - ' +\nanomalyType +\n' - ' +\ndeviceIdentifier;\n\nconst emailText =\n'Zigbee IDS Incident Report\\n\\n' +\n'Incident ID: ' + incidentId + '\\n' +\n'Incident timestamp: ' + incidentTimestamp + '\\n' +\n'Report generated at: ' + reportGeneratedAt + '\\n\\n' +\n'Device identifier: ' + deviceIdentifier + '\\n' +\n'Anomaly type: ' + anomalyType + '\\n' +\n'Severity: ' + severity + '\\n' +\n'Prediction result: ' + predictionResult + '\\n' +\n'Confidence score: ' + confidenceScore.toFixed(4) + '\\n' +\n'Model name: ' + modelName + '\\n' +\n'Inference time: ' + inferenceTimeMs.toFixed(4) + ' ms\\n\\n' +\n'Suggested response:\\n' +\nsuggestedResponse + '\\n\\n' +\n'The PDF incident report is attached.\\n\\n' +\n'Note: Sensitive information such as tokens, private IP addresses, MQTT broker credentials, MQTT connection details, user identifiers, and device-specific identifiers should be removed or anonymized before sharing externally.';\n\nconst emailHtml =\n'<div style=\"font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #1f2937; line-height: 1.5;\">' +\n'<h2 style=\"margin-bottom: 6px;\">Zigbee IDS Incident Report</h2>' +\n'<p style=\"margin-top: 0;\">A new Zigbee IDS anomaly event has been detected and processed by the workflow-orchestrated response system.</p>' +\n'<table style=\"border-collapse: collapse; width: 100%; max-width: 760px;\">' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Incident ID</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(incidentId) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Incident timestamp</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(incidentTimestamp) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Device identifier</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(deviceIdentifier) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Anomaly type</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(anomalyType) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Severity</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(severity) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Prediction result</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(predictionResult) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Confidence score</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(confidenceScore.toFixed(4)) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Model name</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(modelName) + '</td></tr>' +\n'<tr><td style=\"border: 1px solid #e5e7eb; padding: 8px; font-weight: bold; background: #f9fafb;\">Inference time</td><td style=\"border: 1px solid #e5e7eb; padding: 8px;\">' + htmlEscape(inferenceTimeMs.toFixed(4) + ' ms') + '</td></tr>' +\n'</table>' +\n'<h3>Suggested response</h3>' +\n'<p style=\"padding: 10px; border-left: 4px solid #f59e0b; background: #fffbeb;\">' + htmlEscape(suggestedResponse) + '</p>' +\n'<p>The PDF incident report is attached.</p>' +\n'<p style=\"font-size: 12px; color: #6b7280;\">Sensitive information should be removed or anonymized before external sharing.</p>' +\n'</div>';\n\nreturn [\n{\njson: {\n...json,\nemail_to: 'recipient@example.invalid',\nemail_subject: emailSubject,\nemail_text: emailText,\nemail_html: emailHtml,\nemail_attachment_field: 'pdf',\nemail_attachment_file_name: pdfFileName,\nemail_ready: true\n},\nbinary: {\npdf: binary.pdf\n}\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        -432
+      ],
+      "id": "5520d358-7ad2-42c6-ab9a-2de10c14395c",
+      "name": "Code | Build Email Metadata"
+    },
+    {
+      "parameters": {
+        "jsCode": "// CODE | Prepare Report Data\n// Run Once for All Items\n// Zigbee IDS PDF Incident Report\n\nfunction pad2(n) {\nreturn String(n).padStart(2, '0');\n}\n\nfunction toNumber(value, fallback) {\nif (fallback === undefined) fallback = 0;\nconst n = Number(value);\nreturn Number.isFinite(n) ? n : fallback;\n}\n\nfunction toText(value, fallback) {\nif (fallback === undefined) fallback = '-';\nif (value === undefined || value === null || value === '') {\nreturn fallback;\n}\nreturn String(value);\n}\n\nfunction upper(value) {\nreturn String(value === undefined || value === null ? '' : value).toUpperCase();\n}\n\nfunction htmlEscape(value) {\nconst amp = String.fromCharCode(38);\nreturn String(value === undefined || value === null ? '' : value)\n.replace(/&/g, amp + 'amp;')\n.replace(/</g, amp + 'lt;')\n.replace(/>/g, amp + 'gt;')\n.replace(/\"/g, amp + 'quot;')\n.replace(/'/g, amp + '#39;');\n}\n\nfunction severityRank(level) {\nconst L = upper(level);\nif (L === 'CRITICAL') return 4;\nif (L === 'HIGH') return 3;\nif (L === 'MEDIUM' || L === 'MODERATE') return 2;\nif (L === 'LOW') return 1;\nreturn 0;\n}\n\nfunction severityColor(level) {\nconst L = upper(level);\n\nif (L === 'CRITICAL') {\nreturn {\nlabel: 'CRITICAL',\nbg: '#FFE5E5',\nbd: '#FF4D4F',\nfg: '#7D0000',\nsoft: '#FFF5F5'\n};\n}\n\nif (L === 'HIGH') {\nreturn {\nlabel: 'HIGH',\nbg: '#FFF1E6',\nbd: '#FF8A3D',\nfg: '#7A2F00',\nsoft: '#FFF8F2'\n};\n}\n\nif (L === 'MEDIUM' || L === 'MODERATE') {\nreturn {\nlabel: 'MEDIUM',\nbg: '#FFF7DB',\nbd: '#FFCC42',\nfg: '#6A4B00',\nsoft: '#FFFDF4'\n};\n}\n\nif (L === 'LOW') {\nreturn {\nlabel: 'LOW',\nbg: '#E9FFF0',\nbd: '#4CC26A',\nfg: '#0B5A1A',\nsoft: '#F5FFF8'\n};\n}\n\nreturn {\nlabel: 'UNKNOWN',\nbg: '#F2F4F7',\nbd: '#D0D5DD',\nfg: '#344054',\nsoft: '#FAFBFC'\n};\n}\n\nfunction buildSuggestedResponse(data) {\nconst severity = upper(data.severity);\nconst anomalyType = toText(data.anomaly_type, 'unknown');\n\nif (severity === 'CRITICAL') {\nreturn 'Immediately isolate or disable the suspected Zigbee device, verify device authorization, review recent command activity, and escalate the incident for urgent investigation.';\n}\n\nif (severity === 'HIGH') {\nreturn 'Check the device immediately, review recent Zigbee commands and event frequency, and verify whether the device is authorized and behaving normally.';\n}\n\nif (anomalyType === 'unknown_joining_attempt') {\nreturn 'Review Zigbee joining logs, verify whether the joining device is authorized, and disable permit-join mode if it is not required.';\n}\n\nif (anomalyType === 'flooding_like_burst') {\nreturn 'Inspect the device for abnormal event bursts, verify automation rules, and monitor repeated traffic within a short time window.';\n}\n\nif (anomalyType === 'repeated_command_behavior') {\nreturn 'Review repeated command activity, validate automation triggers, and check whether the device or controller is sending duplicate commands.';\n}\n\nif (anomalyType === 'abnormal_device_activity') {\nreturn 'Review the device state changes, link quality, and recent event history to determine whether the behavior is expected.';\n}\n\nreturn 'Monitor the device behavior and review recent Zigbee events.';\n}\n\nfunction tableRows(rows) {\nreturn rows.map(function (r) {\nreturn '<tr>' +\n'<td class=\"label\">' + htmlEscape(r.label) + '</td>' +\n'<td>' + htmlEscape(r.value) + '</td>' +\n'</tr>';\n}).join('\\n');\n}\n\nfunction actionTableRows(rows) {\nreturn rows.map(function (r) {\nreturn '<tr>' +\n'<td class=\"label\">' + htmlEscape(r.component) + '</td>' +\n'<td>' + htmlEscape(r.status) + '</td>' +\n'<td>' + htmlEscape(r.detail) + '</td>' +\n'</tr>';\n}).join('\\n');\n}\n\nconst now = new Date(Date.now() + 7 * 60 * 60 * 1000);\n\nconst yyyy = now.getUTCFullYear();\nconst mm = pad2(now.getUTCMonth() + 1);\nconst dd = pad2(now.getUTCDate());\nconst hh = pad2(now.getUTCHours());\nconst mi = pad2(now.getUTCMinutes());\nconst ss = pad2(now.getUTCSeconds());\n\nconst reportGeneratedAtTH = dd + '/' + mm + '/' + (yyyy + 543) + ' ' + hh + ':' + mi + ':' + ss;\nconst reportGeneratedAtISO = yyyy + '-' + mm + '-' + dd + 'T' + hh + ':' + mi + ':' + ss + '+07:00';\nconst reportName = 'Zigbee_IDS_Incident_Report_' + yyyy + '-' + mm + '-' + dd + '_' + hh + mi + ss;\n\nconst inputItems = $input.all();\n\nlet data = {};\nif (inputItems.length > 0 && inputItems[0].json) {\ndata = inputItems[0].json;\n}\n\nif (data.message && typeof data.message === 'object') {\ndata = data.message;\n}\n\nif (data.message && typeof data.message === 'string') {\ntry {\ndata = JSON.parse(data.message);\n} catch (e) {\ndata = {};\n}\n}\n\nif (typeof data === 'string') {\ntry {\ndata = JSON.parse(data);\n} catch (e) {\ndata = {};\n}\n}\n\nconst deviceIdentifier = toText(data.device_identifier, 'unknown_device');\nconst eventType = toText(data.event_type, 'zigbee_event');\nconst anomalyType = toText(data.anomaly_type, toText(data.prediction_result, 'unknown'));\nconst severity = toText(data.severity, 'low').toLowerCase();\nconst predictionResult = toText(data.prediction_result, anomalyType);\nconst confidenceScore = toNumber(data.confidence_score, 0);\nconst modelName = toText(data.model_name, 'Gradient-boosted tree');\nconst inferenceTimeMs = toNumber(data.inference_time_ms, 0);\nconst source = toText(data.source, 'raspberry_pi_edge_ids');\n\nconst eventFrequency10s = toNumber(data.event_frequency_10s, 0);\nconst eventCount10s = toNumber(data.event_count_10s, 0);\nconst linkquality = toNumber(data.linkquality, 0);\nconst isUnknownDevice = toNumber(data.is_unknown_device, 0);\nconst isCommandRequest = toNumber(data.is_command_request, 0);\n\nconst isAnomaly =\ndata.is_anomaly === true ||\npredictionResult !== 'normal' ||\nanomalyType !== 'normal';\n\nconst shouldSendAlert =\ndata.should_send_alert === true ||\n(isAnomaly && ['medium', 'high', 'critical'].includes(severity));\n\nconst incidentTimestamp = toText(data.timestamp, reportGeneratedAtISO);\nconst incidentTimestampTH = toText(data.timestamp_th, reportGeneratedAtTH);\n\nconst colors = severityColor(severity);\n\nconst suggestedResponse = toText(\ndata.suggested_response,\nbuildSuggestedResponse({\nseverity: severity,\nanomaly_type: anomalyType\n})\n);\n\nconst incidentId = 'ZIGBEE-IDS-' + yyyy + mm + dd + '-' + hh + mi + ss;\n\nlet incidentStatus = 'Normal Event';\nif (isAnomaly) {\nincidentStatus = 'Anomaly Detected';\n}\n\nlet executiveSummary =\n'The Zigbee IDS detected an event classified as ' + anomalyType +\n' from device ' + deviceIdentifier + '. ' +\n'The lightweight machine learning model predicted ' + predictionResult +\n' with a confidence score of ' + confidenceScore.toFixed(4) + '. ' +\n'The event severity was assessed as ' + upper(severity) +\n', and the inference time was ' + inferenceTimeMs.toFixed(4) + ' ms.';\n\nif (!isAnomaly) {\nexecutiveSummary =\n'The Zigbee IDS processed the event from device ' + deviceIdentifier + '. ' +\n'The event was classified as normal with a confidence score of ' +\nconfidenceScore.toFixed(4) + '.';\n}\n\nconst incidentDetails = [\n{ label: 'Incident ID', value: incidentId },\n{ label: 'Incident timestamp', value: incidentTimestamp },\n{ label: 'Incident timestamp TH', value: incidentTimestampTH },\n{ label: 'Report generated at', value: reportGeneratedAtISO },\n{ label: 'Device identifier', value: deviceIdentifier },\n{ label: 'Event type', value: eventType },\n{ label: 'Anomaly type', value: anomalyType },\n{ label: 'Severity', value: upper(severity) },\n{ label: 'Prediction result', value: predictionResult },\n{ label: 'Confidence score', value: confidenceScore.toFixed(4) },\n{ label: 'Model name', value: modelName },\n{ label: 'Inference time', value: inferenceTimeMs.toFixed(4) + ' ms' },\n{ label: 'Source', value: source }\n];\n\nconst featureIndicators = [\n{ label: 'Event frequency 10s', value: eventFrequency10s },\n{ label: 'Event count 10s', value: eventCount10s },\n{ label: 'Link quality', value: linkquality },\n{ label: 'Unknown device flag', value: isUnknownDevice },\n{ label: 'Command request flag', value: isCommandRequest }\n];\n\nconst responseActions = [\n{\ncomponent: 'LINE alert',\nstatus: shouldSendAlert ? 'Triggered' : 'Not triggered',\ndetail: shouldSendAlert\n? 'An alert notification was prepared for external notification.'\n: 'The event did not meet the alert policy threshold.'\n},\n{\ncomponent: 'InfluxDB logging',\nstatus: 'Prepared',\ndetail: 'The anomaly result is available for time-series logging and dashboard visualization.'\n},\n{\ncomponent: 'Grafana dashboard',\nstatus: 'Available',\ndetail: 'Logged records can be displayed through the Zigbee IDS security dashboard.'\n},\n{\ncomponent: 'PDF incident report',\nstatus: 'Generated',\ndetail: 'This report summarizes the anomaly context, model output, and recommended response.'\n}\n];\n\nconst detailRows = tableRows(incidentDetails);\nconst featureRows = tableRows(featureIndicators);\nconst actionRows = actionTableRows(responseActions);\n\nconst reportHtml = [\n'<!DOCTYPE html>',\n'<html>',\n'<head>',\n'<meta charset=\"UTF-8\">',\n'<title>' + htmlEscape(reportName) + '</title>',\n'<style>',\n'body { font-family: Arial, Helvetica, sans-serif; color: #1f2937; margin: 32px; font-size: 13px; line-height: 1.45; }',\n'.header { border-bottom: 3px solid #1f2937; padding-bottom: 12px; margin-bottom: 20px; }',\n'.title { font-size: 24px; font-weight: 700; margin: 0 0 6px 0; }',\n'.subtitle { font-size: 13px; color: #667085; margin: 0; }',\n'.badge { display: inline-block; padding: 8px 14px; border-radius: 8px; border: 1px solid ' + colors.bd + '; background: ' + colors.bg + '; color: ' + colors.fg + '; font-weight: 700; margin-top: 12px; }',\n'.summary { background: ' + colors.soft + '; border-left: 5px solid ' + colors.bd + '; padding: 14px; margin: 16px 0 20px 0; }',\n'h2 { font-size: 16px; margin-top: 22px; border-bottom: 1px solid #e5e7eb; padding-bottom: 6px; }',\n'table { width: 100%; border-collapse: collapse; margin-top: 8px; }',\n'th { background: #f2f4f7; text-align: left; padding: 8px; border: 1px solid #e5e7eb; font-weight: 700; }',\n'td { padding: 8px; border: 1px solid #e5e7eb; vertical-align: top; }',\n'.label { width: 28%; font-weight: 700; color: #344054; background: #fafafa; }',\n'.footer { margin-top: 26px; font-size: 11px; color: #667085; border-top: 1px solid #e5e7eb; padding-top: 10px; }',\n'</style>',\n'</head>',\n'<body>',\n'<div class=\"header\">',\n'<div class=\"title\">Zigbee IDS Incident Report</div>',\n'<p class=\"subtitle\">Real-Time Intrusion Detection for Zigbee-Based Smart Home Networks Using Lightweight Machine Learning and Workflow-Orchestrated Response</p>',\n'<div class=\"badge\">' + htmlEscape(incidentStatus) + ' | Severity: ' + htmlEscape(upper(severity)) + '</div>',\n'</div>',\n'<div class=\"summary\"><strong>Executive Summary</strong><br>' + htmlEscape(executiveSummary) + '</div>',\n'<h2>1. Incident Details</h2>',\n'<table>' + detailRows + '</table>',\n'<h2>2. Key Feature Indicators</h2>',\n'<table>' + featureRows + '</table>',\n'<h2>3. Workflow-Based Response Actions</h2>',\n'<table><tr><th>Component</th><th>Status</th><th>Detail</th></tr>' + actionRows + '</table>',\n'<h2>4. Suggested Response</h2>',\n'<div class=\"summary\">' + htmlEscape(suggestedResponse) + '</div>',\n'<div class=\"footer\">',\n'Report name: ' + htmlEscape(reportName) + '<br>',\n'Generated at: ' + htmlEscape(reportGeneratedAtISO) + '<br>',\n'Sensitive information such as tokens, private IP addresses, MQTT broker credentials, MQTT connection details, user identifiers, and device-specific identifiers should be removed or anonymized before sharing.',\n'</div>',\n'</body>',\n'</html>'\n].join('\\n');\n\nreturn [\n{\njson: {\nreport_name: reportName,\nreport_title: 'Zigbee IDS Incident Report',\nincident_id: incidentId,\n\n\n  report_generated_at: reportGeneratedAtISO,\n  report_generated_at_th: reportGeneratedAtTH,\n\n  incident_timestamp: incidentTimestamp,\n  incident_timestamp_th: incidentTimestampTH,\n\n  device_identifier: deviceIdentifier,\n  event_type: eventType,\n  anomaly_type: anomalyType,\n  severity: severity,\n  severity_display: upper(severity),\n  severity_rank: severityRank(severity),\n  severity_color: colors,\n\n  prediction_result: predictionResult,\n  confidence_score: confidenceScore,\n  confidence_score_display: confidenceScore.toFixed(4),\n\n  model_name: modelName,\n  inference_time_ms: inferenceTimeMs,\n  inference_time_ms_display: inferenceTimeMs.toFixed(4),\n\n  source: source,\n\n  event_frequency_10s: eventFrequency10s,\n  event_count_10s: eventCount10s,\n  linkquality: linkquality,\n  is_unknown_device: isUnknownDevice,\n  is_command_request: isCommandRequest,\n\n  is_anomaly: isAnomaly,\n  should_send_alert: shouldSendAlert,\n  incident_status: incidentStatus,\n\n  suggested_response: suggestedResponse,\n  executive_summary: executiveSummary,\n\n  incident_details: incidentDetails,\n  feature_indicators: featureIndicators,\n  response_actions: responseActions,\n\n  report_html: reportHtml,\n\n  raw_input: data,\n\n  _debug_input_items: inputItems.length\n}\n\n\n}\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -848,
+        -400
+      ],
+      "id": "7fa62e8c-91fa-485c-bbae-133dd5cdbee7",
+      "name": "CODE | Prepare Report Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nconst html = item.report_html || '<html><body>No report_html found</body></html>';\nconst reportName = item.report_name || 'Zigbee_IDS_Incident_Report';\n\nreturn [\n{\njson: {\n...item,\nhtml_file_name: 'index.html',\npdf_file_name: reportName + '.pdf'\n},\nbinary: {\nhtml_file: {\ndata: Buffer.from(html, 'utf8').toString('base64'),\nmimeType: 'text/html',\nfileName: 'index.html'\n}\n}\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -544,
+        -432
+      ],
+      "id": "2b24353d-04b1-489f-85c4-09472efab469",
+      "name": "CODE | HTML to Binary"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://gotenberg.example.invalid:3001/forms/chromium/convert/html",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "html_file"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "pdf"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -288,
+        -432
+      ],
+      "id": "fa66ad62-e71e-40c8-bf65-46cf3c2e9912",
+      "name": "HTTP | Generate PDF with Gotenberg"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "LineMessageNode": {
+      "main": [
+        [
+          {
+            "node": "LineMessaging-SendMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set (LINE Target)": {
+      "main": [
+        [
+          {
+            "node": "LineMessageNode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To InfluxDB Line Protocol": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF: should_send_alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MQTT Trigger-zigbeeids": {
+      "main": [
+        [
+          {
+            "node": "Format Zigbee IDS JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Zigbee IDS JSON": {
+      "main": [
+        [
+          {
+            "node": "To InfluxDB Line Protocol",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: should_send_alert": {
+      "main": [
+        [
+          {
+            "node": "Set (LINE Target)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CODE | Prepare Report Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code | Rename PDF": {
+      "main": [
+        [
+          {
+            "node": "Code | Build Email Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code | Build Email Metadata": {
+      "main": [
+        [
+          {
+            "node": "Email (Gmail/SMTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email (Gmail/SMTP)": {
+      "main": [
+        []
+      ]
+    },
+    "CODE | Prepare Report Data": {
+      "main": [
+        [
+          {
+            "node": "CODE | HTML to Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE | HTML to Binary": {
+      "main": [
+        [
+          {
+            "node": "HTTP | Generate PDF with Gotenberg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP | Generate PDF with Gotenberg": {
+      "main": [
+        [
+          {
+            "node": "Code | Rename PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
