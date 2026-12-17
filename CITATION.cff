@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use these research artifacts, please cite the accepted manuscript listed under preferred-citation. Final publication details and DOI will be added when available."
+title: "Zigbee-IDS-ACM-TIOT: Research Artifacts"
+type: software
+authors:
+  - family-names: "Tongnamtiang"
+    given-names: "Sompoch"
+  - family-names: "Samanchuen"
+    given-names: "Taweesak"
+  - family-names: "Savithi"
+    given-names: "Charuay"
+repository-code: "https://github.com/bugkuska/Zigbee-IDS-ACM-TIOT"
+url: "https://github.com/bugkuska/Zigbee-IDS-ACM-TIOT"
+keywords:
+  - Zigbee
+  - Internet of Things
+  - intrusion detection
+  - machine learning
+  - edge computing
+  - workflow orchestration
+preferred-citation:
+  type: article
+  authors:
+    - family-names: "Tongnamtiang"
+      given-names: "Sompoch"
+    - family-names: "Samanchuen"
+      given-names: "Taweesak"
+    - family-names: "Savithi"
+      given-names: "Charuay"
+  title: "Protocol-Aware Event-Level Intrusion Detection for Zigbee Smart Homes Using Lightweight Machine Learning and Workflow-Orchestrated Edge Response"
+  journal: "ACM Transactions on Internet of Things"
+  status: in-press
+  notes: "Accepted for publication on 16 December 2026 (manuscript TIOT-2026-0145.R1). Final bibliographic details and DOI are pending."
