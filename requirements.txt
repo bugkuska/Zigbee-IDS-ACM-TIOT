@@ -1,0 +1,8 @@
+# Versions verified in Evidence Freeze v2.2 for the R1 evaluation.
+numpy==1.26.4
+scipy==1.13.1
+pandas==2.2.2
+scikit-learn==1.4.2
+joblib==1.4.2
+# Required by the principal evaluation for plots; original version not recorded here.
+matplotlib
